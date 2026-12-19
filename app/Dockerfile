@@ -19,6 +19,10 @@ ENV NODE_ENV=production \
     PORT=3000 \
     APP_VERSION=${APP_VERSION}
 WORKDIR /app
+# The app runs with plain "node": remove npm/npx/corepack from the runtime image.
+# Fewer tools = smaller attack surface (the bundled npm carried a CRITICAL CVE that Trivy blocked).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
