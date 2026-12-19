@@ -33,4 +33,4 @@ patches:
 images:
 - name: shopnow-api
   newName: ghcr.io/cloudproclasses/shopnow-api
-  newTag: d98c4d6
+  newTag: 9b7f43b
