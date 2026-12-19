@@ -18,7 +18,10 @@ kubectl get nodes
 
 step "2/6 Building the ShopNow image inside the cluster"
 # Until the CI pipeline publishes an image to GHCR, the dev overlay uses shopnow-api:local
-minikube image build -t shopnow-api:local --build-opt=build-arg=APP_VERSION=1.0.0-minikube app
+# (minikube's containerd runtime builds with buildctl: build args are "opt=build-arg:KEY=VALUE")
+minikube image build -t shopnow-api:local -f Dockerfile \
+  --build-opt=opt=build-arg:APP_VERSION=1.0.0-minikube "$PWD/app"
+minikube image ls | grep -q 'shopnow-api:local' || { echo "image build failed"; exit 1; }
 
 step "3/6 Installing Argo CD (GitOps controller)"
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -

@@ -1,2 +1,5 @@
-# Shell scripts must keep Linux line endings, or bash in WSL fails with "$'\r': command not found"
-*.sh text eol=lf
+# Always use Linux line endings, on Windows and in WSL alike.
+# Otherwise a file pulled on Windows shows as "every line changed" in WSL, and
+# shell scripts fail in bash with "$'\r': command not found".
+* text=auto eol=lf
+*.png binary

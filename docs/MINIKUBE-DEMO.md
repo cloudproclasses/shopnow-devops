@@ -18,10 +18,13 @@ cd /mnt/d/devops-webinar-project
 ./scripts/port-forwards.sh      # tab 1
 ```
 
-One-time setup so the store can also be reached through the Ingress, which spreads requests across pods:
+One-time setup in WSL:
 
 ```bash
+# reach the store through the Ingress, which spreads requests across pods
 echo "$(minikube ip) dev.shopnow.example.com" >> /etc/hosts
+# let git in WSL push with your Windows GitHub login (Git Credential Manager)
+git config --global credential.helper "/mnt/c/Program\ Files/Git/ucrt64/bin/git-credential-manager.exe"
 ```
 
 Checklist: all Argo CD apps **Synced / Healthy**, Grafana shows data, and there's a green pipeline run on GitHub.
@@ -70,11 +73,16 @@ for i in $(seq 6); do curl -s http://dev.shopnow.example.com/api/info; echo; don
 
 ## Act 4 · GitOps: Git is the boss (5 min) ⭐
 
+Play an intruder who swaps the running app for an old, unapproved build:
+
 ```bash
-kubectl set env deploy/shopnow-api -n shopnow-dev APP_ENV=hacked
+kubectl set image deploy/shopnow-api -n shopnow-dev api=shopnow-api:local
+kubectl get deploy shopnow-api -n shopnow-dev -o jsonpath='{.spec.template.spec.containers[0].image}'; echo
 ```
 
-Within seconds, Argo CD shows **OutOfSync**, then puts it back by itself (self-heal). Refresh the store: the environment shows **dev** again.
+Run the second line again after about 5 seconds: Argo CD has put the image from Git back by itself (self-heal), and tab 2 shows the pods rolling back.
+
+Argo CD guards the fields Git defines (image, replicas, ports and so on). A field added by hand that Git never mentions, such as a new env var, is not treated as drift.
 
 > *“Nobody can change production by hand, not even me. If it’s not in Git, it doesn’t exist.”*
 
