@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShopNow Ops</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8; --ok:#22c55e; --err:#ef4444; --warn:#f59e0b; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:18px 32px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); }
+    header a { color:var(--muted); text-decoration:none; margin-left:18px; font-size:14px; }
+    header a:hover { color:var(--text); }
+    h1 { margin:0; font-size:22px; }
+    main { padding:28px 32px; max-width:1200px; margin:auto; display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px; }
+    .card h2 { margin:0 0 6px; font-size:17px; }
+    .card p.hint { margin:0 0 16px; color:var(--muted); font-size:14px; }
+    .wide { grid-column: 1 / -1; }
+    button { border:0; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer; margin-right:8px; font-size:14px; }
+    .go { background:var(--ok); color:#052e16; } .stop { background:#475569; color:#fff; }
+    .bad { background:var(--err); color:#fff; } .fix { background:#38bdf8; color:#082f49; }
+    .stats { display:flex; gap:28px; margin-top:18px; }
+    .stat b { display:block; font-size:30px; }
+    .stat span { color:var(--muted); font-size:13px; }
+    table { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
+    th, td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); }
+    .bar { height:10px; background:#0b1222; border-radius:6px; overflow:hidden; display:flex; min-width:160px; }
+    .bar i { display:block; height:100%; }
+    #log { font-family: ui-monospace, Consolas, monospace; font-size:13px; color:var(--muted); min-height:20px; margin-top:12px; }
+    .links a { display:block; color:#7dd3fc; margin:6px 0; text-decoration:none; }
+    label { color:var(--muted); font-size:14px; }
+    input[type=range] { vertical-align:middle; width:160px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛠️ ShopNow Ops</h1>
+    <div><a href="/">← Store</a><span id="ver" style="color:var(--muted);font-size:13px;margin-left:18px"></span></div>
+  </header>
+  <main>
+    <section class="card">
+      <h2>1 · Generate customer traffic</h2>
+      <p class="hint">Simulates shoppers browsing the store, so the dashboards come alive.</p>
+      <button class="go" onclick="startTraffic()">▶ Start traffic</button>
+      <button class="stop" onclick="stopTraffic()">■ Stop</button>
+      <label style="margin-left:8px">speed <input id="speed" type="range" min="1" max="8" value="4" /></label>
+      <div class="stats">
+        <div class="stat"><b id="sent">0</b><span>requests</span></div>
+        <div class="stat"><b id="okc" style="color:var(--ok)">0</b><span>succeeded</span></div>
+        <div class="stat"><b id="failc" style="color:var(--err)">0</b><span>failed (5xx)</span></div>
+        <div class="stat"><b id="rate">–</b><span>success rate</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2 · Break production (on purpose)</h2>
+      <p class="hint">Turns chaos mode on in the running pods: half of all requests fail. Watch Grafana and the alerts.</p>
+      <button class="bad" onclick="chaos('on')">💥 Break it</button>
+      <button class="fix" onclick="chaos('off')">🩹 Fix it</button>
+      <div id="log"></div>
+    </section>
+
+    <section class="card wide">
+      <h2>3 · Which pod answered? (load balancing)</h2>
+      <p class="hint">Every request goes through the load balancer (Ingress), which spreads it across the pods. Scale or delete pods and watch this table change.</p>
+      <table>
+        <thead><tr><th>Pod</th><th>Requests</th><th>Failed</th><th>Share of traffic</th><th>Last seen</th></tr></thead>
+        <tbody id="pods"><tr><td colspan="5" style="color:var(--muted)">Start traffic to see the pods.</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="card wide links">
+      <h2>Behind the scenes</h2>
+      <a href="http://localhost:3001/d/shopnow-overview?refresh=5s&from=now-15m&to=now" target="_blank">📈 Grafana: live dashboard</a>
+      <a href="http://localhost:9090/alerts" target="_blank">🚨 Prometheus: alerts</a>
+      <a href="http://localhost:9093" target="_blank">📟 Alertmanager: who gets paged</a>
+      <a href="https://localhost:8443/applications/argocd/shopnow-dev?view=tree" target="_blank">🐙 Argo CD: what’s deployed, from Git</a>
+      <a href="http://localhost:8082/#/workloads?namespace=shopnow-dev" target="_blank">☸️ Kubernetes Dashboard: pods, logs, shell</a>
+      <a href="https://github.com/cloudproclasses/shopnow-devops/actions" target="_blank">⚙️ GitHub Actions: the pipeline</a>
+    </section>
+  </main>
+  <script>
+    const pods = new Map();
+    let running = false, sent = 0, ok = 0, fail = 0;
+
+    fetch('/api/info').then(r => r.json()).then(i => { document.getElementById('ver').textContent = `version ${i.version} · env ${i.environment}`; });
+
+    async function worker() {
+      while (running) {
+        const id = 1 + Math.floor(Math.random() * 4);
+        const url = Math.random() < 0.5 ? '/api/products' : `/api/products/${id}`;
+        let pod = 'unknown', good = false;
+        try {
+          const r = await fetch(url, { cache: 'no-store' });
+          pod = r.headers.get('X-Served-By') || pod;
+          good = r.status < 500;
+        } catch { /* network error counts as failure */ }
+        sent++; good ? ok++ : fail++;
+        const p = pods.get(pod) || { n: 0, f: 0, t: 0 };
+        p.n++; if (!good) p.f++; p.t = Date.now(); pods.set(pod, p);
+        await new Promise(r => setTimeout(r, 400 / Number(document.getElementById('speed').value)));
+      }
+    }
+    function startTraffic() { if (running) return; running = true; for (let i = 0; i < 4; i++) worker(); }
+    function stopTraffic() { running = false; }
+
+    async function chaos(state) {
+      // Sent many times so the load balancer delivers it to every pod
+      const hit = new Set();
+      for (let i = 0; i < 24; i++) {
+        try {
+          const r = await fetch(`/api/chaos/${state}`, { method: 'POST' });
+          if (r.status === 403) { log('Chaos is disabled in this environment (CHAOS_ENABLED=false).'); return; }
+          hit.add(r.headers.get('X-Served-By'));
+        } catch { /* ignore */ }
+      }
+      log(state === 'on' ? `💥 Chaos ON in ${hit.size} pod(s): ${[...hit].join(', ')}` : `🩹 Chaos OFF in ${hit.size} pod(s): ${[...hit].join(', ')}`);
+    }
+    function log(msg) { document.getElementById('log').textContent = msg; }
+
+    setInterval(() => {
+      document.getElementById('sent').textContent = sent;
+      document.getElementById('okc').textContent = ok;
+      document.getElementById('failc').textContent = fail;
+      document.getElementById('rate').textContent = sent ? Math.round(100 * ok / sent) + '%' : '–';
+      if (!pods.size) return;
+      const total = [...pods.values()].reduce((a, p) => a + p.n, 0);
+      document.getElementById('pods').innerHTML = [...pods.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([name, p]) => {
+          const share = Math.round(100 * p.n / total);
+          const okPart = Math.round(100 * (p.n - p.f) / total);
+          const age = Math.round((Date.now() - p.t) / 1000);
+          const stale = age > 5 ? ' style="opacity:.45"' : '';
+          return `<tr${stale}><td>${name}</td><td>${p.n}</td><td style="color:${p.f ? 'var(--err)' : 'inherit'}">${p.f}</td>
+            <td><div class="bar"><i style="width:${okPart}%;background:var(--ok)"></i><i style="width:${share - okPart}%;background:var(--err)"></i></div> ${share}%</td>
+            <td>${age <= 1 ? 'now' : age + 's ago'}${age > 5 ? ' (gone?)' : ''}</td></tr>`;
+        }).join('');
+    }, 500);
+  </script>
+</body>
+</html>

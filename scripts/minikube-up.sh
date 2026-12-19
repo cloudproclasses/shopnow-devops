@@ -14,6 +14,7 @@ if ! minikube status >/dev/null 2>&1; then
 fi
 minikube addons enable metrics-server >/dev/null   # needed by the autoscaler (HPA)
 minikube addons enable ingress >/dev/null          # NGINX ingress controller for the Ingress resource
+minikube addons enable dashboard >/dev/null        # Kubernetes Dashboard: pods, logs and a shell in the browser
 kubectl get nodes
 
 step "2/6 Building the ShopNow image inside the cluster"

@@ -6,8 +6,17 @@ function createApp(repo, opts = {}) {
   const app = express();
   const version = process.env.APP_VERSION || 'dev';
   const chaosEnabled = opts.chaosEnabled ?? process.env.CHAOS_ENABLED === 'true';
+  // A fraction of API calls that fail on purpose, set from config (a ConfigMap in Kubernetes).
+  // Lets you demo "a bad config change broke production" entirely through Git.
+  const failureRate = Math.min(Math.max(Number(opts.failureRate ?? process.env.CHAOS_FAILURE_RATE ?? 0) || 0, 0), 1);
+  const hostname = require('os').hostname();
   let chaosMode = false;
 
+  // Every response says which pod/container served it (the ops page uses this to show load balancing)
+  app.use((_req, res, next) => {
+    res.set('X-Served-By', hostname);
+    next();
+  });
   app.use(express.json());
   app.use(metricsMiddleware);
   app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -35,14 +44,18 @@ function createApp(repo, opts = {}) {
     res.json({
       app: 'shopnow-api',
       version,
-      hostname: require('os').hostname(),
+      hostname,
       environment: process.env.APP_ENV || 'local',
+      chaosMode,
+      failureRate,
     });
   });
 
-  // Chaos middleware: when on, half of the API calls fail -> alerts fire in Prometheus
+  // Chaos middleware: the chaos switch fails half of the API calls, CHAOS_FAILURE_RATE fails that
+  // fraction -> error rate climbs on Grafana and the HighErrorRate alert fires
   app.use('/api', (req, res, next) => {
-    if (chaosMode && !req.path.startsWith('/chaos') && Math.random() < 0.5) {
+    const rate = chaosMode ? Math.max(0.5, failureRate) : failureRate;
+    if (rate > 0 && !req.path.startsWith('/chaos') && Math.random() < rate) {
       return res.status(500).json({ error: 'simulated failure (chaos mode)' });
     }
     next();

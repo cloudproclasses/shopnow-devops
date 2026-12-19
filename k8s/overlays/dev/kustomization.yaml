@@ -13,6 +13,8 @@ configMapGenerator:
   literals:
   - APP_ENV=dev
   - CHAOS_ENABLED=true
+  # Demo "a bad config change": set this to 0.5 in GitHub, and half of all requests fail
+  - CHAOS_FAILURE_RATE=0
   name: shopnow-config
 # DEV ONLY: an in-cluster database with a throwaway password.
 # Prod reads its secret from AWS Secrets Manager (see overlays/prod/external-secret.yaml).
@@ -26,6 +28,20 @@ patches:
     - op: replace
       path: /spec/rules/0/host
       value: dev.shopnow.example.com
+    # Catch-all rule (no host) so http://localhost through a port-forward to the
+    # ingress controller also reaches the app, load-balanced across pods
+    - op: add
+      path: /spec/rules/-
+      value:
+        http:
+          paths:
+            - path: /
+              pathType: Prefix
+              backend:
+                service:
+                  name: shopnow-api
+                  port:
+                    name: http
   target:
     kind: Ingress
     name: shopnow-api

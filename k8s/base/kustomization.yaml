@@ -10,3 +10,4 @@ configMapGenerator:
     literals:
       - PORT=3000
       - CHAOS_ENABLED=false
+      - CHAOS_FAILURE_RATE=0

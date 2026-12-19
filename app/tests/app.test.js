@@ -62,6 +62,19 @@ describe('ShopNow API', () => {
     expect(res.body.chaosMode).toBe(true);
   });
 
+  test('CHAOS_FAILURE_RATE from config fails API calls', async () => {
+    const broken = createApp(new MemoryRepository(), { failureRate: 1 });
+    const res = await request(broken).get('/api/products');
+    expect(res.status).toBe(500);
+    const info = await request(broken).get('/api/info');
+    expect(info.body.failureRate).toBe(1);
+  });
+
+  test('responses say which pod served them', async () => {
+    const res = await request(app).get('/api/products');
+    expect(res.headers['x-served-by']).toBeTruthy();
+  });
+
   test('chaos failures are counted under an /api route so alerts fire', async () => {
     await request(app).post('/api/chaos/on');
     for (let i = 0; i < 30; i++) await request(app).get('/api/products');
