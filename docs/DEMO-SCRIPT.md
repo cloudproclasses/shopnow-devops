@@ -43,15 +43,15 @@ Then show the `grep | awk | sort | uniq -c` example from `scripts/linux-basics.s
 
 ## Act 4: CI/CD, code to production automatically (8 min) ⭐
 
-1. Open `.github/workflows/ci-cd.yml` and read the stage names aloud: **test → scan → build → push → deploy dev → approval → prod**.
+1. Open `.github/workflows/ci-cd.yml` and read the stage names aloud: **test → scan → build → push → deploy dev → release → prod**.
 2. **Live change:** in `app/public/index.html` change `🛒 ShopNow` to `🛒 ShopNow, Live Webinar Edition`, then commit and push.
 3. Switch to the GitHub Actions tab and watch jobs turn green.
    *"Tests ran. A security scanner checked for vulnerable libraries. An image was built and scanned again. No human logged in to any server."*
 4. **Show a failure (big learning moment):** in `tests/app.test.js` change `toBe(158)` to `toBe(999)`, then push.
    The pipeline goes red and **nothing gets deployed**. *"This is why companies trust automation: bad code is blocked before customers see it."* Revert it.
 5. Show the `deploy-dev` commit from **shopnow-ci-bot** that changed the image tag in Git, which is GitOps.
-6. Tag a release: `git tag v1.1.0; git push --tags`. Show the **"Waiting for approval"** screen on production.
-   *"In banks and big companies, a senior engineer or manager clicks Approve. That's a real job responsibility."*
+6. Tag a release: `git tag v1.1.0; git push --tags`. Watch **Promote to PROD** run by itself and commit the release tag to Git.
+   *"Same image that passed every test, promoted with no human touching a server. Many banks add one manual Approve click here; it's a single setting in GitHub."*
 
 ## Act 5: Infrastructure as Code (4 min)
 

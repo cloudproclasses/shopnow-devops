@@ -22,7 +22,7 @@ from a developer's laptop to a monitored, autoscaled Kubernetes cluster on AWS.
 | `app/` | Application with health checks, metrics, unit tests | Node.js, Express, Jest |
 | `app/Dockerfile` | **Containerization**: multi-stage, non-root, healthcheck | Docker |
 | `docker-compose.yml` | Full environment on one laptop with a single command | Docker Compose |
-| `.github/workflows/ci-cd.yml` | **CI/CD**: test → scan → build → push → deploy dev → approve → prod | GitHub Actions, Trivy |
+| `.github/workflows/ci-cd.yml` | **CI/CD**: test → scan → build → push → deploy dev → release tag → prod | GitHub Actions, Trivy |
 | `.github/workflows/terraform.yml` | Infrastructure changes reviewed as a PR (plan → approve → apply) | Terraform, AWS OIDC |
 | `infra/terraform/` | **Infrastructure as Code**: VPC, EKS, ECR, RDS | Terraform, AWS |
 | `k8s/` | **Orchestration**: Deployment, Service, Ingress, HPA, PDB, dev/prod overlays | Kubernetes, Kustomize |
@@ -85,9 +85,9 @@ For prod, use a separate state key: `terraform init -backend-config="key=shopnow
 ## Push to GitHub to see the pipeline run
 
 1. Create a GitHub repo and push this folder.
-2. Settings → Environments: create `dev` and `production`; add yourself as a **required reviewer** on `production`.
+2. Nothing to configure: the `dev` and `production` environments are created by the first run. (Optional: add a required reviewer on `production` to make releases wait for approval.)
 3. Push to `main` to run test → scan → build → push → deploy to dev.
-4. `git tag v1.0.1 && git push --tags` to run the same pipeline, which then **waits for your approval** before prod.
+4. `git tag v1.0.1 && git push --tags` to run the same pipeline, which then promotes that image to prod automatically.
 
 ## API
 

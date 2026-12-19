@@ -2,7 +2,7 @@
 #
 #  Pull request  ->  lint + unit tests + security scan          (CI: "is this change safe to merge?")
 #  Push to main  ->  build image -> scan -> push -> deploy DEV   (CD via GitOps / Argo CD)
-#  Tag v*.*.*    ->  promote the same image to PROD after a manual approval
+#  Tag v*.*.*    ->  promote the same image to PROD automatically (fully automated release)
 #
 name: ci-cd
 
@@ -157,11 +157,12 @@ jobs:
           git push
 
   deploy-prod:
-    name: Promote to PROD (manual approval)
+    name: Promote to PROD
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    # Configure required reviewers on the "production" environment in GitHub settings
+    # Fully automated. To require a human sign-off, add required reviewers to the "production"
+    # environment (repo Settings -> Environments): this job then waits for an Approve click.
     environment: production
     steps:
       - uses: actions/checkout@v7
