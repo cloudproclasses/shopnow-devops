@@ -1,0 +1,26 @@
+# Monitoring stack for the cluster: Prometheus + Alertmanager + Grafana.
+# Lightweight on purpose so it fits on a laptop (minikube). On EKS you'd typically use kube-prometheus-stack.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - namespace.yaml
+  - prometheus-deploy.yaml
+  - grafana-deploy.yaml
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml
+      - alert-rules.yml
+  - name: alertmanager-config
+    files:
+      - alertmanager.yml
+  - name: grafana-datasources
+    files:
+      - grafana-datasource.yml
+  - name: grafana-dashboard-provider
+    files:
+      - grafana-dashboard-provider.yml
+  - name: grafana-dashboards
+    files:
+      - dashboards/shopnow.json

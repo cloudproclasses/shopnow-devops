@@ -1,0 +1,66 @@
+# Infrastructure pipeline: every infra change is reviewed as a "plan" on the PR,
+# and applied only after merge (and approval for the environment).
+name: terraform
+
+on:
+  pull_request:
+    paths: ["infra/terraform/**"]
+  push:
+    branches: [main]
+    paths: ["infra/terraform/**"]
+
+permissions:
+  id-token: write      # OIDC -> short-lived AWS credentials, no static keys stored in GitHub
+  contents: read
+  pull-requests: write
+
+defaults:
+  run:
+    working-directory: infra/terraform
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+      - name: tfsec / trivy config scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          severity: CRITICAL,HIGH
+
+      # The steps below need an AWS account. Set the repo variable AWS_ROLE_ARN to enable them.
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: vars.AWS_ROLE_ARN != ''
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: terraform plan
+        if: vars.AWS_ROLE_ARN != ''
+        run: |
+          terraform init
+          terraform plan -var-file=envs/dev.tfvars -out=tfplan -no-color
+
+  apply:
+    needs: plan
+    if: github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    environment: infra-dev   # require approval before touching real infrastructure
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+      - run: terraform init
+      - run: terraform apply -var-file=envs/dev.tfvars -auto-approve

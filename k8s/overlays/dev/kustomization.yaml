@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: shopnow-dev
+resources:
+  - namespace.yaml
+  - ../../base
+  - postgres.yaml
+labels:
+  - pairs:
+      environment: dev
+configMapGenerator:
+  - name: shopnow-config
+    behavior: merge
+    literals:
+      - APP_ENV=dev
+      - CHAOS_ENABLED=true
+# DEV ONLY: an in-cluster database with a throwaway password.
+# Prod reads its secret from AWS Secrets Manager (see overlays/prod/external-secret.yaml).
+secretGenerator:
+  - name: shopnow-db
+    literals:
+      - DATABASE_URL=postgres://shopnow:shopnow@postgres:5432/shopnow
+      - POSTGRES_PASSWORD=shopnow
+patches:
+  - target:
+      kind: Ingress
+      name: shopnow-api
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: dev.shopnow.example.com
+# The CI pipeline updates this block on every merge to main (GitOps)
+images:
+  - name: shopnow-api
+    newName: shopnow-api
+    newTag: local

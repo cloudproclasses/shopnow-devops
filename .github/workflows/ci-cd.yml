@@ -1,0 +1,181 @@
+# CI/CD pipeline for ShopNow
+#
+#  Pull request  ->  lint + unit tests + security scan          (CI: "is this change safe to merge?")
+#  Push to main  ->  build image -> scan -> push -> deploy DEV   (CD via GitOps / Argo CD)
+#  Tag v*.*.*    ->  promote the same image to PROD after a manual approval
+#
+name: ci-cd
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["app/**", "k8s/**", ".github/workflows/ci-cd.yml"]
+  push:
+    branches: [main]
+    paths: ["app/**", "k8s/base/**", ".github/workflows/ci-cd.yml"]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write        # to commit the new image tag (GitOps)
+  packages: write        # to push to GitHub Container Registry
+  security-events: write # to upload scan results to the Security tab
+
+env:
+  IMAGE_NAME: shopnow-api
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------------------ CI
+  test:
+    name: Lint & unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: app/coverage
+
+  code-scan:
+    name: Dependency & IaC security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy filesystem scan (deps, Dockerfile, Terraform, K8s)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: vuln,misconfig,secret
+          severity: CRITICAL,HIGH
+          format: sarif
+          output: trivy-fs.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-fs.sarif
+
+  k8s-validate:
+    name: Validate Kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render overlays & validate against K8s schemas
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          for env in overlays/dev overlays/prod monitoring; do
+            echo "--- $env ---"
+            kubectl kustomize k8s/$env | ./kubeconform -strict -summary -ignore-missing-schemas
+          done
+
+  # ------------------------------------------------------------------ BUILD
+  build:
+    name: Build, scan & push image
+    needs: [test, code-scan, k8s-validate]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: meta
+        name: Compute image name & tag
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          TAG=$(echo "${GITHUB_SHA}" | cut -c1-7)
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then TAG="${GITHUB_REF_NAME}"; fi
+          echo "image=ghcr.io/${OWNER}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: app
+          load: true
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          build-args: APP_VERSION=${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan image - fail the pipeline on CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push image
+        run: |
+          docker push ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          docker tag  ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }} ${{ steps.meta.outputs.image }}:latest
+          docker push ${{ steps.meta.outputs.image }}:latest
+
+  # ------------------------------------------------------------------ CD (GitOps)
+  deploy-dev:
+    name: Deploy to DEV (GitOps)
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: imranismail/setup-kustomize@v2
+      - name: Bump image tag in the dev overlay
+        run: |
+          cd k8s/overlays/dev
+          kustomize edit set image shopnow-api=${{ needs.build.outputs.image }}:${{ needs.build.outputs.tag }}
+      - name: Commit -> Argo CD notices the change and syncs the cluster
+        run: |
+          git config user.name  "shopnow-ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add k8s/overlays/dev/kustomization.yaml
+          git commit -m "deploy(dev): shopnow-api ${{ needs.build.outputs.tag }} [skip ci]" || echo "nothing to commit"
+          git push
+
+  deploy-prod:
+    name: Promote to PROD (manual approval)
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # Configure required reviewers on the "production" environment in GitHub settings
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: imranismail/setup-kustomize@v2
+      - name: Bump image tag in the prod overlay
+        run: |
+          cd k8s/overlays/prod
+          kustomize edit set image shopnow-api=${{ needs.build.outputs.image }}:${{ needs.build.outputs.tag }}
+      - name: Commit release
+        run: |
+          git config user.name  "shopnow-ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add k8s/overlays/prod/kustomization.yaml
+          git commit -m "release(prod): shopnow-api ${{ needs.build.outputs.tag }} [skip ci]" || echo "nothing to commit"
+          git push origin HEAD:main

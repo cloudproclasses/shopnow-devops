@@ -1,0 +1,44 @@
+# GitOps on minikube: Argo CD watches the GitHub repo and keeps the local cluster in sync with it.
+#   kubectl apply -f argocd/minikube.yaml
+# Push a change to k8s/ on main -> Argo CD applies it (polls every ~3 min, or press "Refresh" in the UI).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shopnow-dev
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/cloudproclasses/shopnow-devops.git
+    targetRevision: main
+    path: k8s/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shopnow-dev
+  syncPolicy:
+    automated:
+      prune: true      # delete resources removed from Git
+      selfHeal: true   # undo manual "kubectl edit" changes (drift)
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/cloudproclasses/shopnow-devops.git
+    targetRevision: main
+    path: k8s/monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,43 @@
+# GitOps: Argo CD watches this Git repo and keeps the cluster in sync with it.
+# Install Argo CD, then: kubectl apply -n argocd -f argocd/applications.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shopnow-dev
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/cloudproclasses/shopnow-devops.git
+    targetRevision: main
+    path: k8s/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shopnow-dev
+  syncPolicy:
+    automated:
+      prune: true      # delete resources removed from Git
+      selfHeal: true   # undo manual "kubectl edit" changes (drift)
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shopnow-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/cloudproclasses/shopnow-devops.git
+    targetRevision: main
+    path: k8s/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shopnow-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

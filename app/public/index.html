@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShopNow</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#22c55e; --err:#ef4444; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:20px 32px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #334155; }
+    h1 { margin:0; font-size:24px; }
+    #info { font-size:13px; color:var(--muted); text-align:right; }
+    #info b { color:var(--accent); }
+    main { padding:32px; max-width:1000px; margin:auto; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:16px; }
+    .card { background:var(--card); border-radius:12px; padding:18px; }
+    .card h3 { margin:0 0 8px; font-size:16px; }
+    .price { font-size:20px; font-weight:700; }
+    .stock { color:var(--muted); font-size:13px; margin:6px 0 12px; }
+    button { background:var(--accent); color:#052e16; border:0; padding:8px 14px; border-radius:8px; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.4; cursor:not-allowed; }
+    #toast { position:fixed; bottom:20px; right:20px; padding:12px 18px; border-radius:8px; display:none; }
+    table { width:100%; border-collapse:collapse; margin-top:12px; font-size:14px; }
+    td, th { text-align:left; padding:8px; border-bottom:1px solid #334155; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛒 ShopNow</h1>
+    <div id="info">loading build info…</div>
+  </header>
+  <main>
+    <h2>Products</h2>
+    <div class="grid" id="products"></div>
+    <h2 style="margin-top:40px">Recent orders</h2>
+    <table><thead><tr><th>#</th><th>Product</th><th>Qty</th><th>Total</th><th>Time</th></tr></thead><tbody id="orders"></tbody></table>
+  </main>
+  <div id="toast"></div>
+  <script>
+    let products = [];
+    const toast = (msg, ok = true) => {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.style.background = ok ? 'var(--accent)' : 'var(--err)';
+      t.style.color = ok ? '#052e16' : '#fff'; t.style.display = 'block';
+      setTimeout(() => (t.style.display = 'none'), 2500);
+    };
+    async function loadInfo() {
+      const i = await fetch('/api/info').then(r => r.json());
+      document.getElementById('info').innerHTML =
+        `version <b>${i.version}</b> · env ${i.environment}<br>served by pod/container: ${i.hostname}`;
+    }
+    async function loadProducts() {
+      const r = await fetch('/api/products');
+      if (!r.ok) return toast('Failed to load products', false);
+      products = await r.json();
+      document.getElementById('products').innerHTML = products.map(p => `
+        <div class="card"><h3>${p.name}</h3><div class="price">$${p.price.toFixed(2)}</div>
+        <div class="stock">${p.stock} in stock</div>
+        <button ${p.stock < 1 ? 'disabled' : ''} onclick="buy(${p.id})">Buy now</button></div>`).join('');
+    }
+    async function loadOrders() {
+      const r = await fetch('/api/orders');
+      if (!r.ok) return;
+      const orders = await r.json();
+      document.getElementById('orders').innerHTML = orders.slice(0, 10).map(o => `
+        <tr><td>${o.id}</td><td>${(products.find(p => p.id === o.productId) || {}).name || o.productId}</td>
+        <td>${o.quantity}</td><td>$${Number(o.total).toFixed(2)}</td><td>${new Date(o.createdAt).toLocaleTimeString()}</td></tr>`).join('');
+    }
+    async function buy(id) {
+      const r = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId: id, quantity: 1 }) });
+      const body = await r.json();
+      r.ok ? toast(`Order #${body.id} placed!`) : toast(body.error, false);
+      await loadProducts(); await loadOrders();
+    }
+    loadInfo(); loadProducts().then(loadOrders);
+  </script>
+</body>
+</html>

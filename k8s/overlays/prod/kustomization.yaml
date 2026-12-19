@@ -1,0 +1,54 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: shopnow-prod
+resources:
+  - namespace.yaml
+  - ../../base
+  - external-secret.yaml
+labels:
+  - pairs:
+      environment: prod
+configMapGenerator:
+  - name: shopnow-config
+    behavior: merge
+    literals:
+      - APP_ENV=prod
+patches:
+  - target:
+      kind: Deployment
+      name: shopnow-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: shopnow-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 20
+  - target:
+      kind: Ingress
+      name: shopnow-api
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          cert-manager.io/cluster-issuer: letsencrypt-prod
+      - op: replace
+        path: /spec/rules/0/host
+        value: shopnow.example.com
+      - op: add
+        path: /spec/tls
+        value:
+          - hosts: [shopnow.example.com]
+            secretName: shopnow-tls
+# Promoted only by a release tag + manual approval in the pipeline
+images:
+  - name: shopnow-api
+    newName: ghcr.io/cloudproclasses/shopnow-api
+    newTag: v1.0.0

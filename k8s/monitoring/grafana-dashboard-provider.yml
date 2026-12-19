@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: shopnow
+    folder: ShopNow
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,0 +1,30 @@
+# Autoscaling: add pods when average CPU goes above 70% of the request
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shopnow-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: shopnow-api
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+# Keep at least one pod running during node maintenance / upgrades
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: shopnow-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: shopnow-api
