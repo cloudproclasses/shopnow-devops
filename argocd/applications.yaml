@@ -14,12 +14,19 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: shopnow-dev
+  # The autoscaler (HPA) owns the replica count; don't treat its changes as drift from Git
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
   syncPolicy:
     automated:
       prune: true      # delete resources removed from Git
       selfHeal: true   # undo manual "kubectl edit" changes (drift)
     syncOptions:
       - CreateNamespace=true
+      - RespectIgnoreDifferences=true
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -35,9 +42,16 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: shopnow-prod
+  # The autoscaler (HPA) owns the replica count; don't treat its changes as drift from Git
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - RespectIgnoreDifferences=true
