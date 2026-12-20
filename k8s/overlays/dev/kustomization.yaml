@@ -25,6 +25,8 @@ secretGenerator:
   name: shopnow-db
     # Catch-all rule (no host) so http://localhost through a port-forward to the
     # ingress controller also reaches the app, load-balanced across pods
+    # Catch-all rule (no host) so http://localhost through a port-forward to the
+    # ingress controller also reaches the app, load-balanced across pods
 patches:
 - patch: |-
     - op: replace
@@ -51,4 +53,4 @@ patches:
 images:
 - name: shopnow-api
   newName: ghcr.io/cloudproclasses/shopnow-api
-  newTag: f45b250
+  newTag: c434b7a
