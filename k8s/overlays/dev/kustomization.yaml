@@ -14,7 +14,7 @@ configMapGenerator:
   literals:
   - APP_ENV=dev
   - CHAOS_ENABLED=true
-  - CHAOS_FAILURE_RATE=0
+  - CHAOS_FAILURE_RATE=0.5
   name: shopnow-config
 # DEV ONLY: an in-cluster database with a throwaway password.
 # Prod reads its secret from AWS Secrets Manager (see overlays/prod/external-secret.yaml).
